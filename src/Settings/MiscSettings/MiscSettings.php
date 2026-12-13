@@ -23,6 +23,7 @@ declare(strict_types=1);
 
 namespace App\Settings\MiscSettings;
 
+use App\Settings\LabelSystem\PrintAgentSettings;
 use Jbtronics\SettingsBundle\Settings\EmbeddedSettings;
 use Jbtronics\SettingsBundle\Settings\Settings;
 use Symfony\Component\Translation\TranslatableMessage as TM;
@@ -41,4 +42,7 @@ class MiscSettings
 
     #[EmbeddedSettings]
     public ?MetaPartSettings $metaParts = null;
+
+    #[EmbeddedSettings]
+    public ?PrintAgentSettings $printAgent = null;
 }

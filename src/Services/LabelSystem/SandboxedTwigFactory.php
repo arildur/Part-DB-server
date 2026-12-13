@@ -113,7 +113,7 @@ final class SandboxedTwigFactory
 
         //Part-DB specific extensions:
         //EntityExtension:
-        'entity_type', 'entity_url', 'type_label', 'type_label_plural',
+        'entity_type', 'entity_url', 'type_label', 'type_label_p',
         //BarcodeExtension:
         'barcode_svg',
         //SandboxedLabelExtension
@@ -161,7 +161,7 @@ final class SandboxedTwigFactory
 
         //Only allow very little information about users...
         User::class => ['isAnonymousUser', 'getUsername', 'getFullName', 'getFirstName', 'getLastName',
-            'getDepartment', 'getEmail', ],
+            'getDepartment', ],
     ];
     private const ALLOWED_PROPERTIES = [
         //So that a label can print these as text

@@ -63,6 +63,7 @@ use App\Entity\Parts\PartTraits\OrderTrait;
 use App\Entity\Parts\PartTraits\PriceMethodTrait;
 use App\Entity\Parts\PartTraits\ProjectTrait;
 use App\EntityListeners\TreeCacheInvalidationListener;
+use App\Mcp\DTO\AddPartAttachmentInput;
 use App\Mcp\DTO\AddPartStockInput;
 use App\Mcp\DTO\AdvancedPartSearchInput;
 use App\Mcp\DTO\CreatePartInput;
@@ -73,6 +74,7 @@ use App\Mcp\DTO\UpdatePartInput;
 use App\Mcp\DTO\WithdrawPartStockInput;
 use App\Repository\PartRepository;
 use App\State\PartDeleteProcessor;
+use App\State\Mcp\AddPartAttachmentProcessor;
 use App\State\Mcp\AddPartStockProcessor;
 use App\State\Mcp\AdvancedPartSearchInputProvider;
 use App\State\Mcp\AdvancedSearchPartsProcessor;
@@ -145,7 +147,7 @@ use Symfony\Component\Validator\Context\ExecutionContextInterface;
         new Delete(security: 'is_granted("delete", object)', processor: PartDeleteProcessor::class),
     ],
     normalizationContext: ['groups' => ['part:read', 'provider_reference:read', 'api:basic:read', 'part_lot:read'], 'openapi_definition_name' => 'Read'],
-    denormalizationContext: ['groups' => ['part:write', 'api:basic:write', 'eda_info:write', 'attachment:write', 'parameter:write'], 'openapi_definition_name' => 'Write'],
+    denormalizationContext: ['groups' => ['part:write', 'api:basic:write', 'eda_info:write', 'attachment:write', 'parameter:write', 'part_lot:write'], 'openapi_definition_name' => 'Write'],
     mcp: [
         'search_parts' => new McpToolCollection(
             title: "Search parts by keyword",
@@ -193,12 +195,12 @@ use Symfony\Component\Validator\Context\ExecutionContextInterface;
         ),
         'create_part' => new McpTool(
             title: 'Create a new part',
-            description: 'Create a new part in the inventory. Only "name" is required; every other field is optional and, if omitted, the part is created with its normal default value for that field. "kind" is "manufacturing" (the default, a concrete product) or "meta" (a specification with no manufacturer or supplier data, standing above manufacturing parts), and is fixed once the part exists. Supports nested stock lots, parameters, orderdetails (with price breaks), associated parts, connected parts (connectedParts, for a meta part), EDA info, and linking the part to the external info provider (providerKey/providerId/providerUrl) it was sourced from in a single call. A meta part takes priceMethod ("system_default", the default, which follows a setting of Part-DB, "primary_source", "cheapest", "average", "weighted_by_stock" or "user_value"), userPrice (a fixed unit price as a decimal string, used by "user_value") and userPriceCurrencyId; its price is worked out, not set. Attachment file uploads are not supported here (MCP has no good way to transport binary file data) - use the web UI or REST API to upload attachments to a part after creating it.',
+            description: 'Create a new part in the inventory. Only "name" is required; every other field is optional and, if omitted, the part is created with its normal default value for that field. "kind" is "manufacturing" (the default, a concrete product) or "meta" (a specification with no manufacturer or supplier data, standing above manufacturing parts), and is fixed once the part exists. Supports nested stock lots, parameters, orderdetails (with price breaks), associated parts, connected parts (connectedParts, for a meta part), EDA info, and linking the part to the external info provider (providerKey/providerId/providerUrl) it was sourced from in a single call. A meta part takes priceMethod ("system_default", the default, which follows a setting of Part-DB, "primary_source", "cheapest", "average", "weighted_by_stock" or "user_value"), userPrice (a fixed unit price as a decimal string, used by "user_value") and userPriceCurrencyId; its price is worked out, not set. Attachments can not be set here - use add_part_attachment after creating the part.',
             annotations: ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => false, 'openWorldHint' => false],
             normalizationContext: [
                 'groups' => ['part:read', 'provider_reference:read', 'api:basic:read', 'part_lot:read', 'orderdetail:read', 'pricedetail:read', 'parameter:read', 'attachment:read', 'eda_info:read'],
                 'item_uri_template' => '/api/parts/{id}',
-            ], // Not enforced by the MCP call pipeline (see notes on CreatePartProcessor) - the real check is manual, inside the processor. Kept for documentation/forward-compat.
+            ],
             security: 'is_granted("@parts.create")',
             input: CreatePartInput::class,
             validate: false,
@@ -212,7 +214,7 @@ use Symfony\Component\Validator\Context\ExecutionContextInterface;
             normalizationContext: [
                 'groups' => ['part:read', 'provider_reference:read', 'api:basic:read', 'part_lot:read', 'orderdetail:read', 'pricedetail:read', 'parameter:read', 'attachment:read', 'eda_info:read'],
                 'item_uri_template' => '/api/parts/{id}',
-            ], // Not enforced by the MCP call pipeline - see create_part's note; the real check is manual, inside UpdatePartProcessor.
+            ],
             security: 'is_granted("@parts.edit")',
             input: UpdatePartInput::class,
             validate: false,
@@ -223,7 +225,7 @@ use Symfony\Component\Validator\Context\ExecutionContextInterface;
             title: 'Delete a part',
             description: 'Permanently delete a part by its database ID, including its stock lots, parameters, orderdetails, associations and connections. The parts connected to a deleted meta part stay. Depending on a setting of Part-DB, the delete may be refused while a BOM uses the part directly; the error then names the projects. This cannot be undone - there is no confirmation step, so make sure this is really the part the user wants deleted before calling this tool.',
             structuredContent: false,
-            annotations: ['readOnlyHint' => false, 'destructiveHint' => true, 'idempotentHint' => true, 'openWorldHint' => false], // Not enforced by the MCP call pipeline - see create_part's note; the real check is manual, inside DeletePartProcessor.
+            annotations: ['readOnlyHint' => false, 'destructiveHint' => true, 'idempotentHint' => true, 'openWorldHint' => false],
             security: 'is_granted("@parts.delete")', // The processor returns a plain text confirmation via CallToolResult, not a normalized Part (which no longer exists)
             input: DeletePartInput::class,
             validate: true,
@@ -241,6 +243,19 @@ use Symfony\Component\Validator\Context\ExecutionContextInterface;
             input: WithdrawPartStockInput::class,
             validate: true,
             processor: WithdrawPartStockProcessor::class
+        ),
+        'add_part_attachment' => new McpTool(
+            title: 'Add an attachment to a part',
+            description: 'Add an attachment (picture, datasheet, ...) to a part by its database ID, either from a URL or from base64-encoded file data. A URL attachment just links to the file unless download is true, in which case Part-DB downloads and stores a local copy (only if downloads are enabled in the server settings). attachmentTypeId is required; use list_attachment_types to find one. If the attachment is a picture and the part has no main picture yet, it becomes the main picture; pass setAsMainPicture: true to make it the main picture anyway. Returns the updated part, including the new attachment\'s ID.',
+            annotations: ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => false, 'openWorldHint' => true],
+            normalizationContext: [
+                'groups' => ['part:read', 'provider_reference:read', 'api:basic:read', 'part_lot:read', 'orderdetail:read', 'pricedetail:read', 'parameter:read', 'attachment:read', 'eda_info:read'],
+                'item_uri_template' => '/api/parts/{id}',
+            ],
+            security: 'is_granted("@parts.edit")',
+            input: AddPartAttachmentInput::class,
+            validate: true,
+            processor: AddPartAttachmentProcessor::class
         ),
         'add_part_stock' => new McpTool(
             title: 'Add stock to a part lot',
@@ -373,6 +388,7 @@ class Part extends AttachmentContainingDBElement
         $this->part_connections = new ArrayCollection();
         $this->connections_as_part = new ArrayCollection();
         $this->bulkImportJobParts = new ArrayCollection();
+        $this->tagEntities = new ArrayCollection();
 
         //By default, the part has no provider
         $this->providerReference = InfoProviderReference::noProvider();
@@ -381,6 +397,9 @@ class Part extends AttachmentContainingDBElement
 
     public function __clone()
     {
+        //Tags are shared between parts, so the clone gets the same tags, but in a collection of its own
+        $this->tagEntities = new ArrayCollection($this->tagEntities->toArray());
+
         if ($this->id) {
             //Deep clone part lots
             $lots = $this->partLots;

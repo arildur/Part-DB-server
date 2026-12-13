@@ -246,6 +246,7 @@ final class ProjectBuildRequestTest extends TestCase
         $lot = new class($id) extends PartLot {
             public function __construct(private readonly int $lot_id)
             {
+                parent::__construct();
             }
 
             public function getID(): ?int

@@ -51,7 +51,11 @@ use App\Entity\LabelSystem\LabelSupportedElement;
 use App\Entity\Parts\Part;
 use App\Entity\Parts\PartLot;
 use App\Entity\Parts\StorageLocation;
+use App\Entity\UserSystem\User;
 use App\Services\LabelSystem\SandboxedTwigFactory;
+use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
+use Twig\Error\RuntimeError;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Twig\Sandbox\SecurityError;
 
@@ -128,6 +132,18 @@ final class SandboxedTwigFactoryTest extends WebTestCase
         $this->assertIsString($str);
     }
 
+    public function testTypeLabelFunctions(): void
+    {
+        $options = new LabelOptions();
+        $options->setSupportedElement(LabelSupportedElement::PART);
+        $options->setLines('{{ type_label(part) }}|{{ type_label_p(part) }}');
+        $options->setProcessMode(LabelProcessMode::TWIG);
+
+        $twig = $this->service->createSandbox($options);
+
+        $this->assertSame('Part|Parts', $twig->render('lines', ['part' => new Part()]));
+    }
+
     public function testDebugVarsFunction(): void
     {
         $options = new LabelOptions();
@@ -193,5 +209,64 @@ final class SandboxedTwigFactoryTest extends WebTestCase
         $rendered = $this->service->createSandbox($options)->render('lines', ['part' => $meta, 'connected' => $connected]);
 
         $this->assertSame('meta|4,do_not_use,off,Note,Connected,manufacturing,Meta|listed|0|0|', trim($rendered));
+    }
+
+    private function loginAs(string $username): void
+    {
+        $user = self::getContainer()->get(EntityManagerInterface::class)->getRepository(User::class)->findOneBy(['name' => $username]);
+        self::getContainer()->get('security.token_storage')->setToken(new UsernamePasswordToken($user, 'main', $user->getRoles()));
+    }
+
+    private function renderWithStorageLocation(string $template): string
+    {
+        $options = new LabelOptions();
+        $options->setSupportedElement(LabelSupportedElement::STORELOCATION);
+        $options->setLines($template);
+        $options->setProcessMode(LabelProcessMode::TWIG);
+
+        $location = self::getContainer()->get(EntityManagerInterface::class)->find(StorageLocation::class, 1);
+
+        return $this->service->createSandbox($options)->render('lines', ['element' => $location]);
+    }
+
+    public static function associatedPartsFunctionsProvider(): \Iterator
+    {
+        yield ['{% for p in associated_parts(element) %}{{ p.name }}{% endfor %}'];
+        yield ['{{ associated_parts_count(element) }}'];
+        yield ['{% for p in associated_parts_r(element) %}{{ p.name }}{% endfor %}'];
+        yield ['{{ associated_parts_count_r(element) }}'];
+    }
+
+    #[DataProvider('associatedPartsFunctionsProvider')]
+    public function testAssociatedPartsAllowedWithPartsRead(string $template): void
+    {
+        $this->loginAs('admin');
+        //Must render without throwing a permission error
+        $this->expectNotToPerformAssertions();
+        $this->renderWithStorageLocation($template);
+    }
+
+    #[DataProvider('associatedPartsFunctionsProvider')]
+    public function testAssociatedPartsDeniedWithoutPartsRead(string $template): void
+    {
+        $this->loginAs('noread');
+        $this->expectException(RuntimeError::class);
+        $this->expectExceptionMessage('parts.read');
+        $this->renderWithStorageLocation($template);
+    }
+
+    public function testUserEmailNotAccessible(): void
+    {
+        //Email addresses must not be accessible in label templates, not even the own one
+        $this->loginAs('admin');
+        $user = self::getContainer()->get(EntityManagerInterface::class)->getRepository(User::class)->findOneBy(['name' => 'admin']);
+
+        $options = new LabelOptions();
+        $options->setSupportedElement(LabelSupportedElement::PART);
+        $options->setLines('{{ user.email }}');
+        $options->setProcessMode(LabelProcessMode::TWIG);
+
+        $this->expectException(SecurityError::class);
+        $this->service->createSandbox($options)->render('lines', ['user' => $user]);
     }
 }

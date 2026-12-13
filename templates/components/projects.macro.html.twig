@@ -1,8 +1,26 @@
+{# available: the stock this entry can use (not reserved for planned builds, nor needed by other entries of the BOM
+   drawing on the same lots, see ProjectBuildHelper::getAvailableAmountForBOMEntry()), shown instead of the whole stock #}
 {% macro project_bom_entry_with_missing_instock(project_bom_entry, number_of_builds = 1, available = null) %}
     {# @var \App\Entity\ProjectSystem\ProjectBOMEntry project_bom_entry #}
     <b>{{ part_name(project_bom_entry.part) }}</b>
     {% if project_bom_entry.name %}&nbsp;({{ project_bom_entry.name }}){% endif %}:
-    <b>{{ (available ?? project_bom_entry.part.amountSum) | format_amount(project_bom_entry.part.partUnit) }}</b> {% trans %}project.builds.stocked{% endtrans %}
+    {% if available is not null %}
+        <b>{{ available | format_amount(project_bom_entry.part.partUnit) }}</b> {% trans %}planned_build.plan.available{% endtrans %}
+    {% else %}
+        <b>{{ project_bom_entry.part.amountSum | format_amount(project_bom_entry.part.partUnit) }}</b> {% trans %}project.builds.stocked{% endtrans %}
+    {% endif %}
     /
     <b>{{ (project_bom_entry.quantity * number_of_builds) | format_amount(project_bom_entry.part.partUnit) }}</b> {% trans %}project.builds.needed{% endtrans %}
+{% endmacro %}
+
+{# A part that not enough stock is available of to plan a build (see ProjectPlanningHelper::getNonPlannableParts()), with
+   the amount needed for all BOM entries using it, as they share its stock #}
+{% macro part_with_missing_available_stock(non_plannable) %}
+    {% set part = non_plannable.part %}
+    {% set entry_names = non_plannable.entries | map(entry => entry.name) | filter(name => name is not empty) %}
+    <b><a href="{{ entity_url(part) }}">{{ part.name }}</a></b>
+    {% if entry_names is not empty %}&nbsp;({{ entry_names | join(', ') }}){% endif %}:
+    <b>{{ non_plannable.available | format_amount(part.partUnit) }}</b> {% trans %}planned_build.plan.available{% endtrans %}
+    /
+    <b>{{ non_plannable.needed | format_amount(part.partUnit) }}</b> {% trans %}project.builds.needed{% endtrans %}
 {% endmacro %}

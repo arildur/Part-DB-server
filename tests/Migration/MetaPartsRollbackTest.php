@@ -151,15 +151,15 @@ final class MetaPartsRollbackTest extends KernelTestCase
         return ['meta' => $meta->getID(), 'connected' => $connected->getID(), 'lot' => $lot->getID(), 'entry' => $entry->getID()];
     }
 
-    public function testTheMetaPartMigrationsAreTheLastOnesAfterTheTargetOfTheRollback(): void
+    public function testTheCommandNamesTheMetaPartMigrationsNewestFirst(): void
     {
-        //Migrating to the target must roll back only the meta-part migrations, none of Part-DB's own
+        //The command tells the user to roll back exactly these, and Part-DB's own later migrations must stay
+        $this->assertSame(self::MIGRATIONS, PrepareMetaPartsRollbackCommand::META_PART_MIGRATIONS);
         $versions = array_map(static fn ($migration): string => (string) $migration->getVersion(),
             self::getContainer()->get(DependencyFactory::class)->getMigrationRepository()->getMigrations()->getItems());
-        $target = array_search(PrepareMetaPartsRollbackCommand::MIGRATION_BEFORE_META_PARTS, $versions, true);
-
-        $this->assertIsInt($target);
-        $this->assertSame(array_reverse(self::MIGRATIONS), array_slice($versions, $target + 1));
+        foreach (self::MIGRATIONS as $version) {
+            $this->assertContains($version, $versions);
+        }
     }
 
     public function testTheConnectionsRollbackIsRefusedNamingTheCommand(): void
@@ -194,6 +194,8 @@ final class MetaPartsRollbackTest extends KernelTestCase
             $columns = array_map('strtolower', array_keys($this->db->createSchemaManager()->introspectTable('parts')->getColumns()));
             $this->assertNotContains('kind', $columns);
             $this->assertFalse($this->db->createSchemaManager()->tablesExist(['part_connections']));
+            //Part-DB's own later migrations stay, such as the tags in a table of their own
+            $this->assertTrue($this->db->createSchemaManager()->tablesExist(['tags']));
             $this->assertSame($before, $this->db->fetchAssociative('SELECT name, description FROM '.$this->parts().' WHERE id = ?', [$ids['meta']]));
             $this->assertSame($ids['meta'], (int) $this->db->fetchOne('SELECT id_part FROM part_lots WHERE id = ?', [$ids['lot']]));
             $this->assertSame($ids['meta'], (int) $this->db->fetchOne('SELECT id_part FROM project_bom_entries WHERE id = ?', [$ids['entry']]));

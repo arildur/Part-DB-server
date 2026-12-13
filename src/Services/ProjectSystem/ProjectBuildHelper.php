@@ -23,14 +23,17 @@ declare(strict_types=1);
 namespace App\Services\ProjectSystem;
 
 use App\Entity\Parts\Part;
+use App\Entity\Parts\PartLot;
 use App\Entity\ProjectSystem\Project;
 use App\Entity\ProjectSystem\ProjectBOMEntry;
 use App\Entity\PriceInformations\Currency;
+use App\Exceptions\StockConflictException;
 use App\Helpers\Projects\ProjectBuildRequest;
 use App\Services\Parts\PartLotWithdrawAddHelper;
 use App\Services\Parts\PricedetailHelper;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
+use Doctrine\ORM\EntityManagerInterface;
 
 /**
  * @see \App\Tests\Services\ProjectSystem\ProjectBuildHelperTest
@@ -42,6 +45,7 @@ final readonly class ProjectBuildHelper
     public function __construct(
         private PartLotWithdrawAddHelper $withdraw_add_helper,
         private PricedetailHelper $pricedetailHelper,
+        private EntityManagerInterface $entityManager,
     ) {
     }
 
@@ -61,8 +65,9 @@ final readonly class ProjectBuildHelper
             throw new \RuntimeException('The quantity of the BOM entry must be greater than 0!');
         }
 
-        //Rounded first, as a float division can land just below a whole number: floor(0.3 / 0.1) is 2
-        return (int) floor(round($part->getAmountSum() / $projectBOMEntry->getQuantity(), self::AMOUNT_PRECISION));
+        //Rounded first, as a float division can land just below a whole number: floor(0.3 / 0.1) is 2. Stock reserved
+        //for planned builds is not available.
+        return (int) floor(round($part->getAvailableAmountSum() / $projectBOMEntry->getQuantity(), self::AMOUNT_PRECISION));
     }
 
     /**
@@ -192,7 +197,8 @@ final readonly class ProjectBuildHelper
 
     /**
      * Returns the lots each part BOM entry can draw on as far as the stock total counts them, and the amount of each lot.
-     * Expired lots are not counted. All by object ID, as this also works on entries and lots not saved yet.
+     * Expired lots are not counted, nor stock reserved for planned builds. All by object ID, as this also works on
+     * entries and lots not saved yet.
      * @return array{0: array<int, list<int>>, 1: array<int, float>}
      */
     private function getCountedReach(Project $project): array
@@ -207,7 +213,7 @@ final readonly class ProjectBuildHelper
             foreach ($entry->getLotsInReach() as $lot) {
                 if ($lot->isExpired() !== true) {
                     $reach[spl_object_id($entry)][] = spl_object_id($lot);
-                    $stock[spl_object_id($lot)] = max(0.0, $lot->getAmount());
+                    $stock[spl_object_id($lot)] = $lot->getWithdrawableAmount();
                 }
             }
         }
@@ -226,6 +232,30 @@ final readonly class ProjectBuildHelper
     }
 
     /**
+     * Whether a lot of the given part can take the built units of the given build part: the build part itself, or for a
+     * meta build part one of its connected parts (see Part::getLotsForBuiltUnits()).
+     */
+    private function isPartForBuiltUnits(?Part $part, ?Part $buildPart): bool
+    {
+        if (!$part instanceof Part || !$buildPart instanceof Part) {
+            return false;
+        }
+        if ($part === $buildPart) {
+            return true;
+        }
+        if (!$buildPart->getKind()->allowsConnections()) {
+            return false;
+        }
+        foreach ($buildPart->getOrderedConnections() as $connection) {
+            if ($connection->getConnectedPart() === $part) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Withdraw the parts from the stock using the given ProjectBuildRequest and create the build parts entries, if needed.
      * The ProjectBuildRequest has to be validated before!!
      * You have to flush changes to DB afterward
@@ -235,9 +265,13 @@ final readonly class ProjectBuildHelper
         $message = $buildRequest->getComment();
         $message .= ' (Project build: '.$buildRequest->getProject()->getName().')';
 
-        //One withdrawal per lot, of the sum over all entries. A rounded sum can come out just above what a lot holds, so at most that.
+        //One withdrawal per lot, of the sum over all entries. A rounded sum can come out just above what a lot has, so
+        //at most that; a real shortage is left to the withdrawal, which refuses it.
         foreach ($buildRequest->getLotsOfBuild() as $part_lot) {
-            $amount = min($buildRequest->getLotWithdrawAmount($part_lot), $part_lot->getAmount());
+            $amount = $buildRequest->getLotWithdrawAmount($part_lot);
+            if ($amount - $part_lot->getWithdrawableAmount() < 10 ** -self::AMOUNT_PRECISION) {
+                $amount = min($amount, $part_lot->getWithdrawableAmount());
+            }
             if ($amount > 0) {
                 $this->withdraw_add_helper->withdraw($part_lot, $amount, $message);
             }
@@ -254,6 +288,48 @@ final readonly class ProjectBuildHelper
     public function calculateCost(Project $project, int $number_of_builds = 1, ?Currency $currency = null): ProjectCost
     {
         return $this->costOfProject($project, $number_of_builds, $currency, []);
+    }
+
+    /**
+     * Builds the project like doBuild() and saves the result to the database, safe against concurrent requests: the
+     * used lots (and the lot the builds are added to) are locked and reloaded inside a transaction, so that stock that
+     * was reserved for a planned build in the meantime can not be taken, and concurrent builds can not both add to
+     * the same old amount. The availability is checked again while withdrawing. If the build is refused, nothing is
+     * saved. The ProjectBuildRequest has to be validated before, and the caller is responsible for checking the
+     * permissions of the user for each stock operation.
+     *
+     * @return string|null Null if the build was saved, otherwise the translation key of the reason it was refused
+     * @throws StockConflictException If the stock was changed in the meantime, so that it is not enough anymore
+     */
+    public function doBuildAndSave(ProjectBuildRequest $buildRequest): ?string
+    {
+        //Each lot once, also when several entries take from it
+        $lots = array_values($buildRequest->getLotsOfBuild());
+        //A newly created lot (without ID) is skipped by lockLots()
+        $buildsPartLot = $buildRequest->getBuildsPartLot();
+        if ($buildRequest->getAddBuildsToBuildsPart() && $buildsPartLot instanceof PartLot) {
+            $lots[] = $buildsPartLot;
+        }
+
+        return $this->withdraw_add_helper->tryWithLockedLots($lots, function () use ($buildRequest, $buildsPartLot): ?string {
+            if ($buildRequest->getAddBuildsToBuildsPart() && $buildsPartLot instanceof PartLot && $buildsPartLot->getID() !== null) {
+                //The lot was reloaded by locking it, so it could have been moved to another part in the meantime. A meta
+                //build part also takes the built units in a lot of one of its connected parts.
+                if (!$this->isPartForBuiltUnits($buildsPartLot->getPart(), $buildRequest->getProject()->getBuildPart())) {
+                    throw new StockConflictException('The builds part lot was moved to another part in the meantime!');
+                }
+                //Adding the builds would fail (e.g. its storage location is full), so refuse before withdrawing anything
+                if (!$this->withdraw_add_helper->canAdd($buildsPartLot)) {
+                    return 'project.build.flash.builds_lot_not_addable';
+                }
+            }
+
+            //Flush already here, so that a newly created builds part lot gets an ID and can be logged
+            $this->entityManager->flush();
+            $this->doBuild($buildRequest);
+
+            return null;
+        });
     }
 
     /**

@@ -31,7 +31,6 @@ use App\Entity\Parts\PartConnectionStatus;
 use App\Entity\Parts\PartKind;
 use App\Entity\Parts\PartLot;
 use App\Entity\Parts\StorageLocation;
-use App\Services\Trees\NodesListBuilder;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
@@ -158,7 +157,7 @@ final class PartKindInListsTest extends KernelTestCase
     /** @return list<string> */
     private function filtered(callable $configure): array
     {
-        $filter = new PartFilter(self::getContainer()->get(NodesListBuilder::class));
+        $filter = self::getContainer()->get(PartFilter::class);
         $configure($filter);
         $builder = $this->em->createQueryBuilder()->select('part.name')->from(Part::class, 'part')
             ->leftJoin('part.partLots', '_partLots')->leftJoin('_partLots.storage_location', '_storelocations')

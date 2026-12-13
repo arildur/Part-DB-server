@@ -48,8 +48,15 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 #[AsCommand('partdb:meta-parts:prepare-rollback', 'Removes the connections of meta parts, keeping or replacing each meta part, so that the meta-part migrations can be rolled back')]
 final class PrepareMetaPartsRollbackCommand extends Command
 {
-    /** The last migration before the meta parts: rolling back to it removes them from the schema. */
-    public const MIGRATION_BEFORE_META_PARTS = 'DoctrineMigrations\\Version20261119120000';
+    /**
+     * The meta-part migrations, newest first: the order to roll them back in. They are named instead of a migration to
+     * roll back to, as Part-DB's own later migrations (e.g. the tags and planned builds) must stay.
+     */
+    public const META_PART_MIGRATIONS = [
+        'DoctrineMigrations\\Version20261123100000',
+        'DoctrineMigrations\\Version20261120110000',
+        'DoctrineMigrations\\Version20261120100000',
+    ];
 
     private const KEEP = 'keep';
     private const REPLACE = 'replace';
@@ -146,8 +153,8 @@ final class PrepareMetaPartsRollbackCommand extends Command
         if ($left > 0) {
             $io->warning(sprintf('%d part connections %s left, and the rollback refuses while any exist.', $left, $dryRun ? 'would be' : 'are'));
         } else {
-            $io->success(sprintf("No part connection %s left. Roll back with:\nphp bin/console doctrine:migrations:migrate '%s'",
-                $dryRun ? 'would be' : 'is', self::MIGRATION_BEFORE_META_PARTS));
+            $io->success(sprintf("No part connection %s left. Roll back with:\nphp bin/console doctrine:migrations:execute --down %s",
+                $dryRun ? 'would be' : 'is', implode(' ', array_map(static fn (string $version): string => "'".$version."'", self::META_PART_MIGRATIONS))));
         }
         if ($dryRun) {
             $io->note('Dry run: nothing was changed.');

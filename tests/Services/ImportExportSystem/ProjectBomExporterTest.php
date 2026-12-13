@@ -164,6 +164,7 @@ final class ProjectBomExporterTest extends WebTestCase
                 'manufacturer',
                 'manufacturing_status',
                 'mountnames',
+                'comment',
                 'instockAmount',
                 'storelocation',
                 'addedDate',
@@ -181,6 +182,7 @@ final class ProjectBomExporterTest extends WebTestCase
                 'Manufacturer',
                 'Manufacturing status',
                 'Mount names',
+                'Notes',
                 'In stock',
                 'Storage locations',
                 'Created at',
@@ -201,6 +203,8 @@ final class ProjectBomExporterTest extends WebTestCase
         $this->assertSame('', $row['Manufacturer']);
         $this->assertSame('', $row['Manufacturing status']);
         $this->assertSame('R1, R2, R3', $row['Mount names']);
+        //The comment of an entry without part is already exported as description
+        $this->assertSame('', $row['Notes']);
         $this->assertSame('', $row['In stock']);
         $this->assertSame('', $row['Storage locations']);
         $this->assertSame('', $row['Created at']);
@@ -256,6 +260,7 @@ final class ProjectBomExporterTest extends WebTestCase
                 'manufacturer',
                 'manufacturing_status',
                 'mountnames',
+                'comment',
                 'instockAmount',
                 'storelocation',
                 'price',
@@ -275,6 +280,7 @@ final class ProjectBomExporterTest extends WebTestCase
                 'Manufacturer',
                 'Manufacturing status',
                 'Mount names',
+                'Notes',
                 'In stock',
                 'Storage locations',
                 'Price',
@@ -297,6 +303,7 @@ final class ProjectBomExporterTest extends WebTestCase
         $this->assertSame('', $row['Manufacturer']);
         $this->assertSame('', $row['Manufacturing status']);
         $this->assertSame('R1, R2', $row['Mount names']);
+        $this->assertSame('BOM entry comment', $row['Notes']);
         $this->assertSame('', $row['Storage locations']);
 
         /*

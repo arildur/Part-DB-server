@@ -217,15 +217,15 @@ with connections what to do:
 
    Each part is saved on its own, and the history of each changed part says why it changed. At the end the command
    says whether any connection is left.
-3. Roll back to the version before the first meta part migration, then install the earlier version:
+3. Roll back the three meta part migrations, newest first, then install the earlier version:
 
    ```bash
-   php bin/console doctrine:migrations:migrate 'DoctrineMigrations\Version20261119120000'
+   php bin/console doctrine:migrations:execute --down 'DoctrineMigrations\Version20261123100000' 'DoctrineMigrations\Version20261120110000' 'DoctrineMigrations\Version20261120100000'
    ```
 
-   This rolls back only the three meta part migrations, which come after Part-DB's own, so those stay, such as the
-   alternative names and their data. The command prints this line when no connection is left.
+   This rolls back only the meta part migrations. Part-DB's own migrations stay, also those that came later, such as
+   the tags and planned builds with their data. The command prints this line when no connection is left.
 
 The command needs the database at the latest version. If a rollback was started before and stopped at the connections,
-the later migrations have already been rolled back: run `php bin/console doctrine:migrations:migrate` first, then the
+the meta part migrations after it have already been rolled back: run `php bin/console doctrine:migrations:migrate` first, then the
 command and the rollback.

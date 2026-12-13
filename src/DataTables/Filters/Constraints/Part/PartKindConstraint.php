@@ -23,6 +23,7 @@ declare(strict_types=1);
 namespace App\DataTables\Filters\Constraints\Part;
 
 use App\DataTables\Filters\Constraints\AbstractConstraint;
+use App\DataTables\Filters\Constraints\SerializableConstraintInterface;
 use App\Entity\Parts\PartKind;
 use Doctrine\ORM\QueryBuilder;
 
@@ -30,7 +31,7 @@ use Doctrine\ORM\QueryBuilder;
  * Shows only the parts of the kinds that are set. Both kinds are set until the user changes that, and the form keeps at
  * least one of them set. A request without any kind, such as a link naming only other filters, shows all parts as well.
  */
-class PartKindConstraint extends AbstractConstraint
+class PartKindConstraint extends AbstractConstraint implements SerializableConstraintInterface
 {
     /** @var list<PartKind> */
     private array $value = [PartKind::META, PartKind::MANUFACTURING];
@@ -56,6 +57,33 @@ class PartKindConstraint extends AbstractConstraint
     public function isEnabled(): bool
     {
         return count($this->value) === 1;
+    }
+
+    /**
+     * Saved with a custom view of a part list, as the kinds shown, such as ['meta'].
+     */
+    public function toNormalized(): array
+    {
+        return ['value' => array_map(static fn (PartKind $kind): string => $kind->value, $this->value)];
+    }
+
+    public function fromNormalized(array $data): void
+    {
+        $values = $data['value'] ?? null;
+        if (!is_array($values) || $values === []) {
+            throw new \InvalidArgumentException('The value of a normalized kind constraint must be a list of kinds!');
+        }
+
+        $kinds = [];
+        foreach ($values as $value) {
+            if (!is_string($value)) {
+                throw new \InvalidArgumentException('The kinds of a normalized kind constraint must be strings!');
+            }
+            $kinds[] = PartKind::tryFrom($value)
+                ?? throw new \InvalidArgumentException(sprintf('"%s" is no part kind!', $value));
+        }
+
+        $this->value = array_values(array_unique($kinds, SORT_REGULAR));
     }
 
     public function apply(QueryBuilder $queryBuilder): void

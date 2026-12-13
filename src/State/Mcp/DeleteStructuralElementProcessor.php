@@ -30,6 +30,10 @@ use App\Entity\Base\PartsContainingRepositoryInterface;
 use App\Mcp\DTO\DeleteStructuralElementInput;
 use App\Services\LogSystem\EventCommentHelper;
 use App\Settings\AISettings\McpSettings;
+use App\Entity\Parts\Part;
+use App\Entity\ProjectSystem\PlannedBuild;
+use App\Entity\ProjectSystem\PlannedBuildStatus;
+use App\Entity\ProjectSystem\Project;
 use Doctrine\ORM\EntityManagerInterface;
 use Mcp\Schema\Content\TextContent;
 use Mcp\Schema\Result\CallToolResult;
@@ -83,7 +87,7 @@ final class DeleteStructuralElementProcessor implements ProcessorInterface
             throw new NotFoundHttpException(sprintf('%s with id %d not found.', (new \ReflectionClass($class))->getShortName(), $data->id));
         }
 
-        //Manual check - the McpTool's `security` attribute is not enforced by the MCP call pipeline (see Part.php)
+        //Explicit check in addition to the McpTool's `security` expression, which can not check a specific object
         if (!$this->authorizationChecker->isGranted('delete', $element)) {
             throw new AccessDeniedException(sprintf('Access denied to delete %s with id %d.', (new \ReflectionClass($class))->getShortName(), $data->id));
         }
@@ -99,6 +103,27 @@ final class DeleteStructuralElementProcessor implements ProcessorInterface
                         $count
                     ));
                 }
+            }
+        }
+
+        if ($element instanceof Project) {
+            //A project with active planned builds must not be deleted, as their reservations would be orphaned
+            if ($this->entityManager->getRepository(PlannedBuild::class)->count([
+                    'project' => $element,
+                    'status' => PlannedBuildStatus::PLANNED,
+                ]) > 0) {
+                throw new BadRequestHttpException(sprintf(
+                    '"%s" still has active planned builds and cannot be deleted. Build or cancel those first.',
+                    $element->getName()
+                ));
+            }
+
+            //Deleting a project also deletes its builds part, whose stock could be reserved by planned builds of other projects
+            if ($element->getBuildPart() instanceof Part && $element->getBuildPart()->hasReservations()) {
+                throw new BadRequestHttpException(sprintf(
+                    'Stock of the builds part of "%s" is reserved by planned builds of other projects, so it cannot be deleted. Build or cancel those first.',
+                    $element->getName()
+                ));
             }
         }
 

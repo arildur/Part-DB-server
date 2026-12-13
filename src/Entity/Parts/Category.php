@@ -29,6 +29,7 @@ use ApiPlatform\Metadata\ApiFilter;
 use ApiPlatform\Metadata\ApiProperty;
 use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\Delete;
+use App\State\StructuralElementRemoveProcessor;
 use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Link;
@@ -76,7 +77,7 @@ use Symfony\Component\Validator\Constraints as Assert;
  *
  * @extends AbstractPartsContainingDBElement<CategoryAttachment, CategoryParameter, CategoryAlternativeName>
  */
-#[EntityConfig(routeBase: 'category')]
+#[EntityConfig(routeBase: 'category', icon: 'fa-tag')]
 #[AdminCrud(formClass: CategoryAdminForm::class)]
 #[ORM\Entity(repositoryClass: CategoryRepository::class)]
 #[ORM\Table(name: '`categories`')]
@@ -88,7 +89,7 @@ use Symfony\Component\Validator\Constraints as Assert;
         new GetCollection(security: 'is_granted("@categories.read")'),
         new Post(securityPostDenormalize: 'is_granted("create", object)'),
         new Patch(security: 'is_granted("edit", object)'),
-        new Delete(security: 'is_granted("delete", object)'),
+        new Delete(security: 'is_granted("delete", object)', processor: StructuralElementRemoveProcessor::class),
         new GetCollection(
             uriTemplate: '/categories/{id}/children.{_format}',
             uriVariables: ['id' => new Link(fromProperty: 'children', fromClass: Category::class)],
@@ -123,7 +124,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             title: 'Create a new category',
             description: 'Create a new category. Only "name" is required; every other field is optional and, if omitted, the category is created with its normal default value for that field.',
             annotations: ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => false, 'openWorldHint' => false],
-            normalizationContext: ['groups' => ['category:read', 'api:basic:read']], // Not enforced by the MCP call pipeline (see notes on Part.php's create_part) - the real check is manual, inside the processor.
+            normalizationContext: ['groups' => ['category:read', 'api:basic:read']],
             security: 'is_granted("@categories.create")',
             input: CreateStructuralElementInput::class,
             validate: false,
@@ -134,7 +135,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             title: 'Update an existing category',
             description: 'Update an existing category by its database ID. Only the fields you actually provide are changed; any field you omit is left completely untouched.',
             annotations: ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => false, 'openWorldHint' => false],
-            normalizationContext: ['groups' => ['category:read', 'api:basic:read']], // Not enforced by the MCP call pipeline - the real check is manual, inside the processor.
+            normalizationContext: ['groups' => ['category:read', 'api:basic:read']],
             security: 'is_granted("@categories.edit")',
             input: UpdateStructuralElementInput::class,
             validate: false,
@@ -145,7 +146,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             title: 'Delete a category',
             description: 'Permanently delete a category by its database ID. Fails if the category still directly contains parts. Child categories are moved up to the deleted category\'s own parent, not deleted themselves.',
             structuredContent: false,
-            annotations: ['readOnlyHint' => false, 'destructiveHint' => true, 'idempotentHint' => true, 'openWorldHint' => false], // Not enforced by the MCP call pipeline - the real check is manual, inside the processor.
+            annotations: ['readOnlyHint' => false, 'destructiveHint' => true, 'idempotentHint' => true, 'openWorldHint' => false],
             security: 'is_granted("@categories.delete")', // The processor returns a plain text confirmation via CallToolResult, not a normalized element
             input: DeleteStructuralElementInput::class,
             validate: true,

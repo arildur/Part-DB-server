@@ -109,7 +109,7 @@ final class ProjectBuildRequest
                 $this->lots_by_id[$id] = $lot;
                 if ($this->canBeProposed($lot)) {
                     $proposable[] = $id;
-                    $stock[$id] = max(0.0, $lot->getAmount());
+                    $stock[$id] = $lot->getWithdrawableAmount();
                 }
             }
             $wanted[$entry_id] = ['need' => $this->getNeededAmountForBOMEntry($bom_entry), 'lots' => $proposable];

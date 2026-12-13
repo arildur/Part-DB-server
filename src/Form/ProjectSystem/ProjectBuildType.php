@@ -94,10 +94,25 @@ class ProjectBuildType extends AbstractType implements DataMapperInterface
             /** @var ProjectBuildRequest $build_request */
             $build_request = $event->getData();
 
+            //Stock from lots the user is not allowed to withdraw from (e.g. lots owned by other users) is not preselected:
+            //the ProjectController hands the ProjectBuildRequest a check that leaves them out of the proposal.
+
+            $can_add = $build_request->getProject()->getBuildPart() instanceof Part
+                && $this->security->isGranted('@parts_stock.add');
+
+            //Do not preselect a builds part lot, the user is not allowed to add stock to
+            $default_lot = $build_request->getBuildsPartLot();
+            if ($default_lot instanceof PartLot && !$this->security->isGranted('add', $default_lot)) {
+                $build_request->setBuildsPartLot(null);
+            }
+            if (!$can_add) {
+                $build_request->setAddBuildsToBuildsPart(false);
+            }
+
             $form->add('addBuildsToBuildsPart', CheckboxType::class, [
                 'label' => 'project.build.add_builds_to_builds_part',
                 'required' => false,
-                'disabled' => !$build_request->getProject()->getBuildPart() instanceof Part,
+                'disabled' => !$can_add,
             ]);
 
             $build_part = $build_request->getProject()->getBuildPart();
@@ -128,7 +143,7 @@ class ProjectBuildType extends AbstractType implements DataMapperInterface
                     $form->add(self::fieldName($bomEntry->getID(), $lot->getID()), SIUnitType::class, [
                         'label' => false,
                         'measurement_unit' => $lot->getPart()->getPartUnit(),
-                        'max' => min($build_request->getNeededAmountForBOMEntry($bomEntry), $lot->getAmount()),
+                        'max' => min($build_request->getNeededAmountForBOMEntry($bomEntry), $lot->getWithdrawableAmount()),
                         //Not disabled: a disabled field ignores what is posted, while the validator has to see and refuse it
                         'attr' => $this->security->isGranted('withdraw', $lot) ? [] : ['readonly' => true],
                     ]);
@@ -183,7 +198,9 @@ class ProjectBuildType extends AbstractType implements DataMapperInterface
         $data->setComment($forms['comment']->getData());
         $data->setDontCheckQuantity($forms['dontCheckQuantity']->getData());
 
-        if (isset($forms['buildsPartLot'])) {
+        //Only touch the builds part lot, if the builds should be added at all. Otherwise we would create (and persist)
+        //a new empty lot, even if the user did not want to add the builds to the builds part.
+        if (isset($forms['buildsPartLot']) && $forms['addBuildsToBuildsPart']->getData()) {
             $lot = $forms['buildsPartLot']->getData();
             if (!$lot) { //When the user selected "Create new lot", create a new lot
                 $lot = new PartLot();

@@ -224,6 +224,8 @@ final readonly class KiCadHelper
             'orderdetails' => 'supplier',
             'partLots' => 'storage_location',
             'parameters' => null,
+            //Read when the tags are exported as keywords
+            'tagEntities' => null,
         ];
 
         foreach (array_chunk($parts, 1000) as $chunk) {

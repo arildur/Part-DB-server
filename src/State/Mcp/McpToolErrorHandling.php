@@ -27,6 +27,7 @@ use App\Exceptions\PartUsedInBomException;
 use Mcp\Schema\Content\TextContent;
 use Mcp\Schema\Result\CallToolResult;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 
@@ -57,7 +58,7 @@ trait McpToolErrorHandling
     {
         try {
             return $fn();
-        } catch (AccessDeniedException|NotFoundHttpException|BadRequestHttpException|ValidationException|PartUsedInBomException|\LogicException $e) {
+        } catch (AccessDeniedException|NotFoundHttpException|BadRequestHttpException|ConflictHttpException|ValidationException|PartUsedInBomException|\LogicException $e) {
             return new CallToolResult([new TextContent($e->getMessage())], isError: true);
         }
     }

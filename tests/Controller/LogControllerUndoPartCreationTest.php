@@ -65,7 +65,12 @@ final class LogControllerUndoPartCreationTest extends WebTestCase
             static fn (AbstractLogEntry $e): bool => $e instanceof ElementCreatedLogEntry));
         $this->assertCount(1, $creation);
 
-        $client->request('POST', '/en/log/undo', ['undo' => $creation[0]->getID(), 'redirect_back' => '/en/part/'.$id.'/info']);
+        //The part's page starts a session and holds the token of the undo form
+        $crawler = $client->request('GET', '/en/part/'.$id.'/info');
+        $token = (string) $crawler->filter('form[action$="/log/undo"] input[name="_token"]')->first()->attr('value');
+        $this->assertNotEmpty($token);
+
+        $client->request('POST', '/en/log/undo', ['undo' => $creation[0]->getID(), '_token' => $token, 'redirect_back' => '/en/part/'.$id.'/info']);
 
         $this->assertResponseRedirects('/en/part/'.$id.'/info');
         $this->assertStringContainsString('Undo project', $client->followRedirect()->filter('body')->text());

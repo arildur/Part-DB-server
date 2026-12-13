@@ -20,6 +20,44 @@ function kindIcon(data, escape) {
     return '<i class="fa-solid fa-fw ' + data.kind_icon + ' me-1" title="' + escape(data.kind_label || '') + '"></i>';
 }
 
+/**
+ * Cache of autocomplete responses shared between all part select instances (url -> {time, promise}),
+ * so that focusing another part select does not need to refetch the same results.
+ * Cleared on form submit and navigation (see below).
+ */
+const RESPONSE_CACHE_TTL_MS = 10 * 60 * 1000;
+const MAX_CACHED_QUERY_LENGTH = 6;
+const responseCache = new Map();
+
+//Drop the cache as soon as a form is submitted or a navigation starts, as the data might have changed then
+['turbo:before-visit', 'turbo:submit-start', 'submit'].forEach(eventName => {
+    document.addEventListener(eventName, () => responseCache.clear(), true);
+});
+
+function cachedFetchJson(url) {
+    const now = Date.now();
+    const entry = responseCache.get(url);
+    if (entry && now - entry.time < RESPONSE_CACHE_TTL_MS) {
+        return entry.promise;
+    }
+
+    const promise = fetch(url).then(response => {
+        if (!response.ok) {
+            throw new Error('Request failed with status ' + response.status);
+        }
+        return response.json();
+    });
+    responseCache.set(url, {time: now, promise});
+    //Do not cache failed requests
+    promise.catch(() => {
+        if (responseCache.get(url)?.promise === promise) {
+            responseCache.delete(url);
+        }
+    });
+
+    return promise;
+}
+
 export default class extends Controller {
     _tomSelect;
 
@@ -57,7 +95,7 @@ export default class extends Controller {
                         "<div class='col-10'>" +
                         '<h6 class="m-0">' + kindIcon(data, escape) + escape(data.name) + '</h6>' +
                         (data.description ? '<p class="m-0">' + marked.parseInline(data.description) + '</p>' : "") +
-                        (data.category ? '<p class="m-0"><span class="fa-solid fa-tags fa-fw"></span> ' + escape(data.category) : "");
+                        (data.category ? '<p class="m-0"><span class="fa-solid fa-tag fa-fw"></span> ' + escape(data.category) : "");
 
                     if (data.footprint) { //If footprint is defined for the part show it next to the category
                         tmp += ' <span class="fa-solid fa-microchip fa-fw"></span> ' + escape(data.footprint);
@@ -76,8 +114,12 @@ export default class extends Controller {
             settings.load = (query, callback) => {
                 const url = base_url.replace('__QUERY__', encodeURIComponent(query));
 
-                fetch(url)
-                    .then(response => response.json())
+                //Only share results for short search terms, longer ones are too specific to be reused
+                const request = query.length <= MAX_CACHED_QUERY_LENGTH
+                    ? cachedFetchJson(url)
+                    : fetch(url).then(response => response.json());
+
+                request
                     .then(json => {callback(json);})
                     .catch(() => {
                         callback()
@@ -93,6 +135,6 @@ export default class extends Controller {
     disconnect() {
         super.disconnect();
         //Destroy the TomSelect instance
-        this._tomSelect.destroy();
+        this._tomSelect?.destroy();
     }
 }

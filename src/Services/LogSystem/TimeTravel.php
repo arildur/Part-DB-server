@@ -23,6 +23,9 @@ declare(strict_types=1);
 namespace App\Services\LogSystem;
 
 use App\Entity\Attachments\AttachmentType;
+use App\Entity\ProjectSystem\PlannedBuild;
+use App\Entity\ProjectSystem\ProjectBOMEntry;
+use App\Entity\Parts\PartLot;
 use App\Entity\Base\AbstractDBElement;
 use App\Entity\Parts\Part;
 use App\Entity\Parts\PartConnection;
@@ -32,7 +35,10 @@ use App\Entity\Contracts\TimeTravelInterface;
 use App\Entity\LogSystem\AbstractLogEntry;
 use App\Entity\LogSystem\CollectionElementDeleted;
 use App\Entity\LogSystem\ElementEditedLogEntry;
+use App\Entity\Parts\Tag;
 use App\Repository\LogEntryRepository;
+use App\Repository\Parts\TagRepository;
+use App\Services\EntitySystem\EntityConfigRegistry;
 use Brick\Math\BigDecimal;
 use DateTime;
 use Doctrine\Common\Collections\Collection;
@@ -48,8 +54,10 @@ class TimeTravel
 {
     protected LogEntryRepository $repo;
 
-    public function __construct(protected EntityManagerInterface $em)
-    {
+    public function __construct(
+        protected EntityManagerInterface $em,
+        private readonly EntityConfigRegistry $entityConfigRegistry,
+    ) {
         $this->repo = $em->getRepository(AbstractLogEntry::class);
     }
 
@@ -81,7 +89,7 @@ class TimeTravel
     /**
      * Revert the given element to the state it has on the given timestamp.
      *
-     * @param AbstractLogEntry[] $reverted_elements
+     * @param AbstractDBElement[] $reverted_elements The elements which were already reverted
      *
      * @throws Exception
      */
@@ -116,7 +124,7 @@ class TimeTravel
             if ($logEntry instanceof CollectionElementDeleted) {
                 //Undelete element and add it to collection again
                 $undeleted = $this->undeleteEntity(
-                    $logEntry->getDeletedElementClass(),
+                    $logEntry->getDeletedElementClass($this->entityConfigRegistry),
                     $logEntry->getDeletedElementID()
                 );
                 if ($undeleted instanceof PartConnection && !$this->canRestoreConnection($undeleted)) {
@@ -132,6 +140,12 @@ class TimeTravel
             }
         }
 
+        //The tags are the owning side of their association, so they are not reverted below. As renaming a tag does not
+        //change the parts, their history does not contain the old names, which are taken from the tags' history instead
+        if ($element instanceof Part) {
+            $this->revertTagsToTimestamp($element, $timestamp, $reverted_elements);
+        }
+
         // Revert any of the associated elements
         $metadata = $this->em->getClassMetadata($element::class);
         $associations = $metadata->getAssociationMappings();
@@ -142,6 +156,8 @@ class TimeTravel
                 //A connection joins two parts with stock of their own: following it would revert the stock of other parts
                 || ($element instanceof Part && ('part_connections' === $field || 'connections_as_part' === $field))
                 || ($element instanceof PartConnection && ('meta_part' === $field || 'connected_part' === $field))
+                //Reservations of planned builds are not historized (they have no timestamps), so they can not be reverted
+                || (($element instanceof PartLot || $element instanceof ProjectBOMEntry || $element instanceof PlannedBuild) && 'reservations' === $field)
             ) {
                 continue;
             }
@@ -177,6 +193,38 @@ class TimeTravel
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Reverts the names (and the other properties) of the tags of the given part to the given timestamp.
+     *
+     * The tags restored from the part's history by their names (see applyEntry()) are new objects, if the part does not
+     * have them anymore. They are replaced with the existing tag of that name, so that its history is applied, too.
+     *
+     * @param AbstractDBElement[] $reverted_elements
+     * @throws Exception
+     */
+    private function revertTagsToTimestamp(Part $part, \DateTimeInterface $timestamp, array $reverted_elements): void
+    {
+        /** @var TagRepository $tagRepo */
+        $tagRepo = $this->em->getRepository(Tag::class);
+        $tags = $part->getTagEntities();
+
+        foreach ($tags->toArray() as $tag) {
+            if ($tag->getID() === null) {
+                $existing = $tagRepo->findOneByName($tag->getName());
+                if ($existing === null) {
+                    continue;
+                }
+                $tags->removeElement($tag);
+                if (!$tags->contains($existing)) {
+                    $tags->add($existing);
+                }
+                $tag = $existing;
+            }
+
+            $this->revertEntityToTimestamp($tag, $timestamp, $reverted_elements);
         }
     }
 
@@ -232,6 +280,12 @@ class TimeTravel
                     $names = array_values(array_filter(array_map('trim', explode(',', $data)), static fn(string $n): bool => $n !== ''));
                     $element->setAlternativeNames($names);
                 }
+                continue;
+            }
+
+            // Restore tags: they are logged as a comma separated list of their names, as they were a field of the part
+            if ($field === 'tags' && $element instanceof Part && is_string($data)) {
+                $element->setTags($data);
                 continue;
             }
 

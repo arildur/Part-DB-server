@@ -78,7 +78,7 @@ use Jbtronics\TFAWebauthn\Model\TwoFactorInterface as WebauthnTwoFactorInterface
  *
  * @extends AttachmentContainingDBElement<UserAttachment>
  */
-#[EntityConfig(routeBase: 'user')]
+#[EntityConfig(routeBase: 'user', icon: 'fa-user')]
 #[AdminCrud(formClass: UserAdminForm::class, extensionClass: UserAdminExtension::class, showAlternativeNames: false)]
 #[UniqueEntity('name', message: 'validator.user.username_already_used')]
 #[ORM\Entity(repositoryClass: UserRepository::class)]
@@ -318,7 +318,7 @@ class User extends AttachmentContainingDBElement implements UserInterface, HasPe
     #[Selectable]
     protected ?Currency $currency = null;
 
-    #[Groups(['simple', 'extended', 'full', 'import'])]
+    #[Groups(['simple', 'extended', 'full'])]
     #[ORM\Embedded(class: 'PermissionData', columnPrefix: 'permissions_')]
     #[ValidPermission]
     protected ?PermissionData $permissions = null;

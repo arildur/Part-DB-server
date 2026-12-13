@@ -72,8 +72,8 @@ use Symfony\Component\Validator\Context\ExecutionContextInterface;
  *
  * @extends AbstractStructuralDBElement<ProjectAttachment, ProjectParameter, ProjectAlternativeName>
  */
-#[EntityConfig(routeBase: 'project')]
-#[AdminCrud(formClass: ProjectAdminForm::class, extensionClass: ProjectAdminExtension::class, showAlternativeNames: false)]
+#[EntityConfig(routeBase: 'project', icon: 'fa-archive')]
+#[AdminCrud(formClass: ProjectAdminForm::class, showAlternativeNames: false, extensionClass: ProjectAdminExtension::class)]
 #[ORM\Entity(repositoryClass: DeviceRepository::class)]
 #[ORM\Table(name: 'projects')]
 #[ApiResource(

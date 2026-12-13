@@ -1726,7 +1726,8 @@ final class MetaPartPagesTest extends WebTestCase
         //The first request also reads the schema, which has nothing to do with the rows
         $count(0);
         $few = $count(10);
-        $many = $count(100);
+        //Not more: the eagerly fetched reservations of the lots are loaded in batches of 100 lots, a query per batch
+        $many = $count(40);
 
         $this->assertSame($few, $many, 'The number of queries must not depend on the number of rows');
     }

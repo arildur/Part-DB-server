@@ -48,6 +48,7 @@ final class MetaPartsRollbackTest extends KernelTestCase
 {
     /** The meta-part migrations, newest first: the order of a rollback. */
     private const MIGRATIONS = [
+        'DoctrineMigrations\\Version20261213100000',
         'DoctrineMigrations\\Version20261123100000',
         'DoctrineMigrations\\Version20261120110000',
         'DoctrineMigrations\\Version20261120100000',
@@ -166,7 +167,7 @@ final class MetaPartsRollbackTest extends KernelTestCase
     {
         $ids = $this->saveMetaPart();
 
-        [$code, $output] = $this->console('doctrine:migrations:execute', ['versions' => [self::MIGRATIONS[1]], '--down' => true]);
+        [$code, $output] = $this->console('doctrine:migrations:execute', ['versions' => [self::MIGRATIONS[2]], '--down' => true]);
 
         $this->assertNotSame(0, $code);
         $this->assertStringContainsString('Can not roll back: 1 part connections exist.', $output);

@@ -53,6 +53,7 @@ final class PrepareMetaPartsRollbackCommand extends Command
      * roll back to, as Part-DB's own later migrations (e.g. the tags and planned builds) must stay.
      */
     public const META_PART_MIGRATIONS = [
+        'DoctrineMigrations\\Version20261213100000',
         'DoctrineMigrations\\Version20261123100000',
         'DoctrineMigrations\\Version20261120110000',
         'DoctrineMigrations\\Version20261120100000',
